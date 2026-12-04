@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find Southern California tide stations with a predicted low tide during the hours you are free.">
+  <title>Tide Window | Southern California</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 15px/1.5 system-ui, sans-serif;
+      color: #172a46;
+      background: #f4f6fa;
+      --paper: #f4f6fa;
+      --ink: #172a46;
+      --muted: #46566c;
+      --rule: #c8d1df;
+      --action: #164494;
+      --action-wash: #e7eefb;
+      --match: #af3b26;
+      --match-wash: #f8e5de;
+      --blue: #536d92;
+      --gray: #656b75;
+      --ochre: #996116;
+      --display: "Arial Narrow", "Aptos Narrow", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { width: min(1460px, calc(100% - 64px)); margin: 0 auto; }
+    header {
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      margin-top: 19px;
+      padding: 20px 22px 18px;
+      background: #173a79;
+      color: #fff;
+      border-bottom: 4px solid #d97b55;
+    }
+    /* Offset arcs give the masthead a small wave pattern. */
+    header::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0 0 0 auto;
+      width: min(34%, 280px);
+      background:
+        radial-gradient(ellipse at 50% 100%, transparent 60%, #a2bee777 61% 66%, transparent 67%) 0 0 / 54px 20px,
+        radial-gradient(ellipse at 50% 100%, transparent 60%, #a2bee74d 61% 66%, transparent 67%) 27px 10px / 54px 20px;
+      mask-image: linear-gradient(to right, transparent, #000 32%);
+      pointer-events: none;
+    }
+    h1 { font: 800 clamp(1.8rem, 3vw, 2.6rem)/1 var(--display); letter-spacing: -.035em; margin: 0; }
+    h2, h3, p { margin: 0; }
+    h2 { font-size: 1rem; font-weight: 750; }
+    header p { margin-top: 6px; color: #e0eafb; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(280px, 316px);
+      grid-template-rows: auto 1fr;
+      column-gap: clamp(19px, 2.6vw, 35px);
+      align-items: start;
+      padding-top: 17px;
+    }
+    .map-view, .planner, .results { min-width: 0; }
+    .map-view { grid-column: 1; grid-row: 1 / span 2; }
+    .planner, .results { grid-column: 2; }
+    .planner { grid-row: 1; display: grid; gap: 10px; }
+    .results { grid-row: 2; margin-top: 17px; border-top: 1px solid var(--rule); padding-top: 12px; }
+    .map-caption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; margin-bottom: 7px; }
+    .map-caption h2 { font-size: .98rem; }
+    .map-caption p { color: var(--action); font-size: .8rem; font-weight: 650; }
+    #map { height: clamp(470px, 70vh, 760px); background: #cbdce9; border: 1px solid #8da4bc; }
+    #map .leaflet-tile-pane { filter: saturate(.78); }
+    #map .leaflet-bar { border: 1px solid #8da4bc; border-radius: 0; box-shadow: none; }
+    #map .leaflet-bar a { background: var(--paper); color: var(--ink); border-color: #8da4bc; border-radius: 0; }
+    #map .leaflet-bar a:hover { background: var(--action-wash); }
+    #map-note { margin-top: 8px; }
+
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; background: transparent; border: 0; min-height: 40px; padding: 4px 7px; font-weight: 650; }
+    button:hover { background: var(--action-wash); }
+    button:disabled { cursor: wait; opacity: .65; }
+    :is(button, input, summary):focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+    input[type="date"], input[type="search"] { min-width: 0; min-height: 40px; padding: 5px 8px; border: 1px solid #8c9eb5; border-radius: 0; background: #fff; }
+    label { font-weight: 650; }
+    .finder { padding-bottom: 11px; border-bottom: 1px solid var(--rule); }
+    .finder > label { display: block; margin-bottom: 5px; font-size: .91rem; }
+    .search-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+    #station-search { font-size: .88rem; }
+    #locate { display: inline-flex; align-items: center; justify-content: center; gap: 5px; background: var(--action); color: #fff; padding-inline: 9px; }
+    #locate:hover { background: #10346f; }
+    #locate .locate-symbol { font-size: 1.14em; line-height: 1; }
+    #clear-location { color: var(--action); text-decoration: underline; text-underline-offset: 3px; }
+    .date-tools button, #locate { white-space: nowrap; font-size: .83rem; }
+    .controls { display: grid; gap: 5px; }
+    .date-tools { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 5px; }
+    .date-tools > * { width: 100%; }
+    .date-tools input { font-size: .85rem; }
+    .date-tools button, .presets button { border: 1px solid #899ebc; background: #fff; color: var(--action); }
+    .date-tools button:hover, .presets button:hover { background: var(--action-wash); }
+    .date-tools button[aria-pressed="true"], .presets button[aria-pressed="true"] { border-color: var(--action); background: var(--action-wash); color: var(--action); box-shadow: inset 0 -3px var(--action); }
+    .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+    .presets button { padding-inline: 1px; font-size: .78rem; }
+    #suggestion, #curve-action, #retry { border: 1px solid var(--action); color: var(--action); background: #fff; }
+    #suggestion::after, #curve-action::after { content: " →"; }
+    #suggestion:hover, #curve-action:hover, #retry:hover { background: var(--action-wash); }
+    #retry, #clear-location { font-size: .83rem; }
+    #location-status { margin-top: 5px; }
+    #nearby, .search-results { margin-top: 6px; max-height: 190px; overflow: auto; }
+    .search-results:empty { display: none; }
+
+    .time-window { display: grid; gap: 4px; }
+    .selection-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 10px; }
+    .selection { font-weight: 700; font-variant-numeric: tabular-nums; }
+    #match-count { grid-column: 1 / -1; color: var(--match); font-size: .85rem; font-weight: 700; }
+    #match-count:empty { display: none; }
+    #daytime { min-height: 32px; padding: 2px 3px; color: var(--muted); font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; }
+    #daytime[aria-pressed="true"] { color: var(--ink); text-decoration: none; }
+    .range-wrap { padding: 0 10px; }
+    .rail { position: relative; height: 36px; }
+    .rail::before { content: ""; position: absolute; inset: 15px 0; background: #d7e0ed; }
+    #active-window { position: absolute; top: 15px; bottom: 15px; background: #7292c5; }
+    .rail input { appearance: none; position: absolute; inset: 0 -10px; width: calc(100% + 20px); height: 36px; margin: 0; background: transparent; pointer-events: none; }
+    .rail input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border: 2px solid var(--paper); border-radius: 50%; background: repeating-linear-gradient(90deg, white 0 1px, transparent 1px 3px) center / 5px 8px no-repeat var(--action); box-shadow: 0 0 0 1px var(--action); pointer-events: auto; cursor: ew-resize; }
+    .rail input::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; border: 2px solid var(--paper); border-radius: 50%; background: repeating-linear-gradient(90deg, white 0 1px, transparent 1px 3px) center / 5px 8px no-repeat var(--action); box-shadow: 0 0 0 1px var(--action); pointer-events: auto; cursor: ew-resize; }
+    .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: .72rem; }
+    .tide-bars { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); align-items: end; height: 28px; margin-bottom: 4px; background: linear-gradient(var(--rule), var(--rule)) bottom / 100% 1px no-repeat; }
+    .tide-bar { align-self: end; margin: 0 1px; background: #8b9faa; }
+    .tide-bar.overlap { background: var(--match); }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .79rem; margin-top: 8px; color: var(--muted); }
+    .key { display: inline-flex; gap: 6px; align-items: center; }
+    .badge { flex: none; display: inline-grid; place-items: center; width: 19px; height: 19px; color: white; border-radius: 50%; background: var(--blue); font-weight: 750; }
+    .badge.match { background: var(--match); }
+    .badge.missing { background: var(--gray); }
+    .nearby-key { width: 17px; height: 17px; border: 2px solid var(--ochre); border-radius: 50%; }
+    .map-pin { background: var(--blue); color: white; border: 2px solid #fffcf4; display: grid; place-items: center; border-radius: 50%; box-shadow: 0 0 0 1px #273d4b66; font: 750 14px/1 system-ui; }
+    .map-pin.match { background: var(--match); box-shadow: 0 0 0 1px #82301e; }
+    .map-pin:hover, .map-pin:focus-visible, .map-pin.is-selected { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--action); }
+    .map-pin.is-selected { z-index: 10000 !important; }
+    .map-pin.missing { background: var(--gray); }
+    .map-pin.nearby { outline: 3px solid var(--ochre); outline-offset: 2px; }
+    .user-pin { fill: #1664a5; }
+
+    .tide-chart { margin-top: 14px; padding: 13px 0 5px; border-top: 1px solid var(--rule); }
+    .tide-chart h2 { font: 750 1.03rem/1.2 var(--display); margin-bottom: 3px; }
+    .tide-answer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; color: var(--ink); }
+    .tide-answer:empty { display: none; }
+    .tide-time { font: 800 clamp(1.65rem, 4.4vw, 2.6rem)/1.16 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+    .tide-answer[data-match="true"] .tide-time { color: var(--match); }
+    .tide-height { color: var(--muted); font-variant-numeric: tabular-nums; }
+    #curve-note, #curve-action, .curve-more { margin-top: 6px; }
+    .curve-more summary, .station-directory summary { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 5px 9px; min-height: 36px; cursor: pointer; border: 1px solid #899ebc; background: #fff; color: var(--action); font-weight: 700; font-size: .86rem; }
+    .curve-more summary:hover, .station-directory summary:hover { background: var(--action-wash); }
+    summary::-webkit-details-marker { display: none; }
+    .curve-more summary::before, .station-directory summary::before { content: "+"; font: 700 1.18rem/1 var(--display); }
+    .curve-more[open] summary::before, .station-directory[open] summary::before { content: "−"; }
+    #tide-plot { display: block; width: 100%; height: clamp(155px, 29vw, 220px); }
+    .curve-readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 6px; }
+    .curve-readings > div { padding: 5px 8px; border-left: 1px solid var(--rule); }
+    .curve-readings dt { color: var(--muted); font-size: .75rem; }
+    .curve-readings dd { margin: 2px 0 0; font-weight: 650; font-size: .86rem; }
+    .curve-readings [data-match="true"] { background: var(--match-wash); }
+    .hint, #map-note, #status { color: var(--muted); font-size: .85rem; }
+    #status { margin: 7px 0; }
+    #status:empty { display: none; }
+    #station-hint { margin-top: 4px; }
+    #suggestion, #retry { margin-bottom: 8px; }
+    .station-focus { margin-top: 8px; padding: 2px 0 2px 9px; border-left: 2px solid var(--rule); }
+    .station-focus[data-match="true"] { border-color: var(--match); }
+    .station-focus h3 { font-size: .92rem; }
+    .station-directory { margin-top: 10px; }
+    #directory { max-height: 300px; overflow: auto; margin-top: 6px; }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+    .station { width: 100%; display: flex; gap: 8px; justify-content: space-between; align-items: center; text-align: left; border-bottom: 1px solid var(--rule); padding: 6px 4px; }
+    .station::after { content: "›"; color: var(--action); font-size: 1.2rem; line-height: 1; }
+    .station:hover { background: var(--action-wash); }
+    .station[data-match="true"] { color: var(--match); }
+    .station-detail { display: block; font-size: .84rem; font-weight: 450; }
+    footer { margin: 18px 0; padding-top: 9px; border-top: 1px solid var(--rule); font-size: .77rem; color: var(--muted); }
+    a { color: #284d66; text-underline-offset: 2px; }
+    @media (max-width: 760px) {
+      main { width: calc(100% - 28px); }
+      header { margin-top: 10px; padding: 15px 12px 12px; }
+      .layout { display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding-top: 11px; }
+      .results { margin-top: 0; }
+      #map { height: min(63svh, 460px); min-height: 320px; }
+    }
+    @media (max-width: 340px) {
+      .date-tools button, #locate { padding-inline: 4px; }
+      .presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Tide Window</h1>
+      <p>When can you get to the coast?</p>
+    </header>
+    <div class="layout">
+    <section class="planner" aria-labelledby="planner-heading">
+      <div class="finder">
+        <label for="station-search">Find a station</label>
+        <div class="search-tools">
+          <input id="station-search" type="search" placeholder="e.g. La Jolla or Newport" autocomplete="off" aria-controls="search-results">
+          <button id="locate" type="button"><span class="locate-symbol" aria-hidden="true">⌖</span> Use my location</button>
+        </div>
+        <p id="search-status" class="hint" role="status"></p>
+        <ul id="search-results" class="search-results" aria-label="Station search results"></ul>
+        <p id="location-status" class="hint" role="status" hidden></p>
+        <ul id="nearby" aria-label="Nearby stations" hidden></ul>
+        <button id="clear-location" type="button" hidden>Clear location</button>
+      </div>
+      <div class="controls">
+        <h2 id="planner-heading">Date and time</h2>
+        <div class="date-tools" role="group" aria-label="Choose a date">
+          <button id="today" type="button">Today</button>
+          <button id="tomorrow" type="button">Tomorrow</button>
+          <input id="date" type="date" aria-label="Trip date" required>
+        </div>
+      </div>
+      <div class="presets" role="group" aria-label="Quick time windows">
+        <button type="button" data-window="360,660">Morning</button>
+        <button type="button" data-window="660,840">Midday</button>
+        <button type="button" data-window="840,1080">Afternoon</button>
+        <button type="button" data-window="1080,1440">Evening</button>
+      </div>
+      <div class="time-window">
+        <div class="selection-summary">
+          <output id="window-label" class="selection" for="start end"></output>
+          <button id="daytime" type="button" data-window="480,1080" aria-label="Set daytime hours, 8 AM to 6 PM">Daytime</button>
+          <span id="match-count"></span>
+        </div>
+        <div class="range-wrap">
+          <div class="rail">
+            <div id="active-window" aria-hidden="true"></div>
+            <input id="start" aria-label="Start of your free time" type="range" min="0" max="1440" step="15" value="480">
+            <input id="end" aria-label="End of your free time" type="range" min="0" max="1440" step="15" value="1080">
+          </div>
+          <div id="tide-bars" class="tide-bars" aria-hidden="true"></div>
+          <div class="axis" aria-hidden="true"><span>12 AM</span><span>6 AM</span><span>Noon</span><span>6 PM</span><span>12 AM</span></div>
+        </div>
+        <p class="hint">Drag either handle to change your time. Orange bars show matching low tides.</p>
+      </div>
+    </section>
+      <div class="map-view">
+        <div class="map-caption">
+          <h2 id="map-heading">Southern California tide stations</h2>
+          <p id="map-interaction">Select a marker for tide times.</p>
+        </div>
+        <div id="map" aria-labelledby="map-heading" aria-describedby="map-interaction"></div>
+        <div class="legend" aria-label="Map legend">
+          <span class="key"><span class="badge match" aria-hidden="true">✓</span> Low tide in your window</span>
+          <span class="key"><span class="badge" aria-hidden="true">·</span> Low tide outside your window</span>
+          <span class="key"><span class="badge missing" aria-hidden="true">·</span> No data</span>
+          <span id="nearby-legend" class="key" hidden><span class="nearby-key" aria-hidden="true"></span> Near you</span>
+        </div>
+        <p id="map-note" role="status" hidden>Some basemap tiles could not load. Station markers and tide results are still available.</p>
+        <section class="tide-chart" aria-label="Low-tide timing">
+          <p id="curve-placeholder" class="hint">Select a station to see when low tide fits your plans.</p>
+          <div id="curve-detail" hidden>
+            <h2 id="curve-heading"></h2>
+            <p id="curve-answer" class="tide-answer"></p>
+            <p id="curve-note" class="hint" role="status"></p>
+            <button id="curve-action" type="button" hidden></button>
+            <details id="curve-more" class="curve-more" hidden>
+              <summary>Show tide curve</summary>
+              <p id="curve-window" class="hint">Blue shading shows your free time.</p>
+              <canvas id="tide-plot" role="img" aria-labelledby="curve-heading" aria-describedby="curve-answer curve-window"></canvas>
+              <dl class="curve-readings">
+                <div id="curve-before-wrap" hidden><dt>1 hour before</dt><dd id="curve-before"></dd></div>
+                <div id="curve-low-wrap" hidden><dt>Low tide shown</dt><dd id="curve-low"></dd></div>
+                <div id="curve-after-wrap" hidden><dt>1 hour after</dt><dd id="curve-after"></dd></div>
+              </dl>
+            </details>
+          </div>
+        </section>
+      </div>
+      <section class="results" aria-labelledby="results-heading">
+        <h2 id="results-heading">Station details</h2>
+        <p id="status" role="status"></p>
+        <button id="suggestion" type="button" hidden></button>
+        <button id="retry" type="button" hidden>Retry NOAA predictions</button>
+        <p id="station-hint" class="hint" hidden>Choose a station on the map.</p>
+        <div id="station-focus" class="station-focus" aria-live="polite" hidden>
+          <h3 id="station-name"></h3>
+          <p id="station-tide" class="station-detail"></p>
+        </div>
+        <details id="station-directory" class="station-directory">
+          <summary id="directory-label">All stations</summary>
+          <ul id="directory"></ul>
+        </details>
+      </section>
+    </div>
+    <footer>
+      Times are Pacific. Heights are in feet relative to Mean Lower Low Water (MLLW).
+      Predictions apply at the station. Coverage includes California coast and harbor stations south of 34.5° N.
+      <a href="https://tidesandcurrents.noaa.gov/">NOAA Tides &amp; Currents</a>
+    </footer>
+  </main>
+  <script>
+    const fallbackStations = [
+      { id: "9410840", name: "Santa Monica", coords: [34.0083, -118.5000] },
+      { id: "9410660", name: "Los Angeles Outer Harbor", coords: [33.7200, -118.2720] },
+      { id: "9410230", name: "La Jolla", coords: [32.8667, -117.2580] }
+    ];
+    const endpoint = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter";
+    const catalog = "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions";
+    const dateInput = document.querySelector("#date");
+    const startInput = document.querySelector("#start");
+    const endInput = document.querySelector("#end");
+    const windowLabel = document.querySelector("#window-label");
+    const activeWindow = document.querySelector("#active-window");
+    const matchCount = document.querySelector("#match-count");
+    const bars = document.querySelector("#tide-bars");
+    const todayButton = document.querySelector("#today");
+    const tomorrowButton = document.querySelector("#tomorrow");
+    const presets = document.querySelectorAll("[data-window]");
+    const status = document.querySelector("#status");
+    const stationHint = document.querySelector("#station-hint");
+    const stationFocus = document.querySelector("#station-focus");
+    const stationName = document.querySelector("#station-name");
+    const stationTide = document.querySelector("#station-tide");
+    const directory = document.querySelector("#directory");
+    const directoryPanel = document.querySelector("#station-directory");
+    const directoryLabel = document.querySelector("#directory-label");
+    const suggestion = document.querySelector("#suggestion");
+    const retry = document.querySelector("#retry");
+    const searchInput = document.querySelector("#station-search");
+    const searchStatus = document.querySelector("#search-status");
+    const searchResults = document.querySelector("#search-results");
+    const locateButton = document.querySelector("#locate");
+    const locationStatus = document.querySelector("#location-status");
+    const nearbyList = document.querySelector("#nearby");
+    const nearbyLegend = document.querySelector("#nearby-legend");
+    const clearLocationButton = document.querySelector("#clear-location");
+    const nearbyMiles = 50;
+    const curvePlaceholder = document.querySelector("#curve-placeholder");
+    const curveDetail = document.querySelector("#curve-detail");
+    const curveHeading = document.querySelector("#curve-heading");
+    const curveNote = document.querySelector("#curve-note");
+    const tidePlot = document.querySelector("#tide-plot");
+    const curveAnswer = document.querySelector("#curve-answer");
+    const curveAction = document.querySelector("#curve-action");
+    const curveMore = document.querySelector("#curve-more");
+    const curveReadings = ["before", "low", "after"].map(name => ({
+      slot: document.querySelector("#curve-" + name + "-wrap"),
+      value: document.querySelector("#curve-" + name)
+    }));
+    const curveCache = new Map();
+    const map = window.L ? L.map("map", { scrollWheelZoom: false, zoomSnap: 0.25 }) : null;
+    const markers = new Map();
+    const dailyPredictions = new Map();
+    const stationSummaries = new Map();
+    let stations = [];
+    let results = [];
+    let selectedStationId = null;
+    let dateRequest = null;
+    let catalogFailed = false;
+    let loading = true;
+    let userCoords = null;
+    let userMarker = null;
+    let nearbyStations = new Map();
+    let activeCurve = null;
+
+    // Set date shortcuts in Pacific time.
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date());
+    const dateParts = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    const today = [dateParts.year, dateParts.month, dateParts.day].join("-");
+    const tomorrow = new Date(Date.parse(today + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
+    dateInput.value = today;
+
+    if (map) {
+      const mapNote = document.querySelector("#map-note");
+      const basemap = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 16, opacity: 0.73,
+        attribution: '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>'
+      });
+      basemap.on("tileerror", () => { mapNote.hidden = false; });
+      basemap.addTo(map);
+      map.setView([33.6, -118.5], 7);
+    } else {
+      document.querySelector("#map").textContent = "Map unavailable. Station results are shown below.";
+    }
+
+    async function loadStations() {
+      try {
+        const response = await fetch(catalog, { signal: AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error("Station catalog unavailable");
+        const data = await response.json();
+        // Keep every NOAA prediction station in the app's Southern California extent.
+        const regional = data.stations.filter(({ state, id, name, lat, lng }) =>
+          state === "CA" && id && name && lat >= 32.5 && lat < 34.5 && lng >= -120.6 && lng <= -117
+        ).map(({ id, name, lat, lng, type }) => ({ id, name, coords: [lat, lng], type }));
+        stations = [...new Map(regional.map(station => [station.id, station])).values()]
+          .sort((a, b) => b.coords[0] - a.coords[0] || a.name.localeCompare(b.name));
+        if (!stations.length) throw new Error("No regional stations");
+        catalogFailed = false;
+      } catch {
+        stations = fallbackStations;
+        catalogFailed = true;
+      }
+
+      markers.forEach(marker => marker.remove());
+      markers.clear();
+      if (map) map.fitBounds(stations.map(station => station.coords), { padding: [28, 28] });
+      refreshNearby();
+      renderSearch();
+      await loadDate();
+    }
+
+    function shiftDay(date, offset) {
+      return new Date(Date.parse(date + "T00:00:00Z") + offset * 86400000).toISOString().slice(0, 10);
+    }
+
+    async function getPredictions(station, date, interval, signal) {
+      // Include the adjacent days for readings around midnight.
+      const day = offset => shiftDay(date, offset).replaceAll("-", "");
+      const span = interval === "hilo" ? 0 : 1;
+      const params = new URLSearchParams({
+        begin_date: day(-span), end_date: day(span), station: station.id, product: "predictions",
+        datum: "MLLW", time_zone: "lst_ldt", interval, units: "english",
+        format: "json", application: "tide_window"
+      });
+      const response = await fetch(endpoint + "?" + params, { signal });
+      if (!response.ok) throw new Error("NOAA request failed");
+      const data = await response.json();
+      if (!Array.isArray(data.predictions)) throw new Error("No predictions returned");
+      return data.predictions.flatMap(({ t, v, type }) => {
+        const stamp = typeof t === "string" && t.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/);
+        if (!stamp || v == null || v === "" || !Number.isFinite(Number(v))) return [];
+        const offset = (Date.parse(stamp[1]) - Date.parse(date)) / 60000;
+        const minute = offset + Number(stamp[2]) * 60 + Number(stamp[3]);
+        return Number.isFinite(minute) ? [{ minute, height: Number(v), type }] : [];
+      }).sort((a, b) => a.minute - b.minute);
+    }
+
+    async function getLowTides(station, date, signal) {
+      const key = station.id + "/" + date;
+      if (!dailyPredictions.has(key)) {
+        const events = await getPredictions(station, date, "hilo", signal);
+        dailyPredictions.set(key, events.filter(event => event.minute >= 0 && event.minute < 1440));
+      }
+      return dailyPredictions.get(key).filter(event => event.type === "L");
+    }
+
+    function clock(minutes) {
+      if (minutes === 1440) return "Midnight";
+      const hour = Math.floor(minutes / 60);
+      const minute = String(minutes % 60).padStart(2, "0");
+      return (hour % 12 || 12) + ":" + minute + (hour < 12 ? " AM" : " PM");
+    }
+
+    function formatTide(tide) {
+      return clock(tide.minute) + " · " + tide.height.toFixed(2) + " ft";
+    }
+
+    function sampleNear(points, minute) {
+      const index = points.findIndex(point => point.minute >= minute);
+      if (index < 0) return null;
+      const after = points[index];
+      if (after.minute === minute) return after.height;
+      const before = points[index - 1];
+      if (!before || after.minute - before.minute > 6) return null;
+      // Estimate only between adjacent 6-minute predictions.
+      return before.height + (after.height - before.height) *
+        (minute - before.minute) / (after.minute - before.minute);
+    }
+
+    function drawTidePlot(points, events, lowest, start, end) {
+      const width = tidePlot.clientWidth;
+      const height = tidePlot.clientHeight;
+      const ctx = tidePlot.getContext("2d");
+      if (!width || !height || !ctx) return;
+      const scale = window.devicePixelRatio || 1;
+      tidePlot.width = Math.round(width * scale);
+      tidePlot.height = Math.round(height * scale);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+      const plot = { left: 35, top: 13, width: width - 49, height: height - 38 };
+      const heights = [...points, ...events].map(point => point.height);
+      const min = Math.floor(Math.min(...heights));
+      const max = Math.max(min + 1, Math.ceil(Math.max(...heights)));
+      const x = minute => plot.left + plot.width * minute / 1440;
+      const y = feet => plot.top + plot.height * (max - feet) / (max - min);
+
+      ctx.fillStyle = "#e3ecfb";
+      ctx.fillRect(x(start), plot.top, x(end) - x(start), plot.height);
+      ctx.font = "11px system-ui";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      for (const level of [min, (min + max) / 2, max]) {
+        ctx.beginPath();
+        ctx.strokeStyle = "#c8d1df";
+        ctx.lineWidth = 1;
+        ctx.moveTo(plot.left, y(level));
+        ctx.lineTo(x(1440), y(level));
+        ctx.stroke();
+        ctx.fillStyle = "#46566c";
+        ctx.fillText(level + " ft", plot.left - 5, y(level));
+      }
+      ctx.textBaseline = "top";
+      [[0, "12 AM"], [360, "6 AM"], [720, "Noon"], [1080, "6 PM"], [1440, "12 AM"]].forEach(([minute, label]) => {
+        ctx.textAlign = minute === 0 ? "left" : minute === 1440 ? "right" : "center";
+        ctx.fillText(label, x(minute), height - 18);
+      });
+
+      // Draw only observed prediction intervals, leaving any gaps open.
+      ctx.beginPath();
+      ctx.strokeStyle = "#164494";
+      ctx.lineWidth = 2;
+      points.forEach((point, index) => {
+        const prior = points[index - 1];
+        if (!prior || point.minute - prior.minute > 6) ctx.moveTo(x(point.minute), y(point.height));
+        else ctx.lineTo(x(point.minute), y(point.height));
+      });
+      if (points.length) ctx.stroke();
+
+      events.forEach(event => {
+        const isLowest = event === lowest;
+        const match = event.type === "L" && event.minute >= start && event.minute < end;
+        ctx.beginPath();
+        ctx.arc(x(event.minute), y(event.height), isLowest ? 6 : 3.5, 0, 2 * Math.PI);
+        ctx.fillStyle = match ? "#af3b26" : event.type === "L" ? "#536d92" : "#656b75";
+        ctx.fill();
+        ctx.strokeStyle = "#f4f6fa";
+        ctx.lineWidth = isLowest ? 2 : 1;
+        ctx.stroke();
+      });
+    }
+
+    function renderTideCurve() {
+      const selected = stationSummaries.get(selectedStationId);
+      curvePlaceholder.hidden = Boolean(selected);
+      curveDetail.hidden = !selected;
+      if (!selected) return;
+
+      curveHeading.textContent = selected.station.name;
+      const key = selected.station.id + "/" + dateInput.value;
+      const events = dailyPredictions.get(key) ?? [];
+      const lows = events.filter(event => event.type === "L");
+      const samples = activeCurve?.key === key ? activeCurve.points : null;
+      const points = samples?.filter(point => point.minute >= 0 && point.minute <= 1440) ?? [];
+      const start = Number(startInput.value);
+      const end = Number(endInput.value);
+      const fits = event => event.minute >= start && event.minute < end;
+      const matching = lows.filter(fits);
+      // Choose the lowest tide inside the visitor's window, or the nearest one outside it.
+      const distance = event => Math.max(start - event.minute, event.minute - end, 0);
+      const tide = matching.length ? matching.reduce((best, event) => event.height < best.height ? event : best) :
+        lows.reduce((best, event) => !best || distance(event) < distance(best) ? event : best, null);
+      const match = matching.length > 0;
+
+      curveMore.hidden = !points.length;
+      curveAction.hidden = !tide || match;
+      curveAnswer.dataset.match = String(match);
+      if (!tide) {
+        curveAnswer.textContent = "";
+        curveNote.textContent = !dateInput.value ? "Choose a date to see low tides." :
+          loading ? "Loading low-tide times…" : "No low-tide time is available for this date.";
+      } else {
+        // Keep the tide time prominent without dropping the height or the match status.
+        const time = document.createElement("strong");
+        time.className = "tide-time";
+        time.textContent = clock(tide.minute);
+        const height = document.createElement("span");
+        height.className = "tide-height";
+        height.textContent = tide.height.toFixed(2) + " ft";
+        curveAnswer.replaceChildren(match ? "Low tide at " : "Closest low tide ", time, height);
+        curveNote.textContent = match ? "Falls within " + clock(start) + "–" + clock(end) + ", your selected hours." :
+          "No low tide during " + clock(start) + "–" + clock(end) + ".";
+        if (!match) {
+          const center = Math.round(tide.minute / 15) * 15;
+          curveAction.textContent = "Show window around " + clock(tide.minute);
+          curveAction.onclick = () => setWindow(Math.max(0, center - 45), Math.min(1440, center + 45));
+        }
+      }
+
+      if (curveMore.hidden || !curveMore.open) return;
+      drawTidePlot(points, events, tide, start, end);
+      [-60, 0, 60].forEach((offset, index) => {
+        const { slot, value } = curveReadings[index];
+        const minute = tide ? tide.minute + offset : null;
+        const height = !tide ? null : offset ? sampleNear(samples, minute) : tide.height;
+        slot.hidden = height === null;
+        slot.dataset.match = String(!offset && match);
+        if (height === null) return;
+        const localMinute = (minute + 1440) % 1440;
+        const day = minute < 0 ? " (prev. day)" : minute >= 1440 ? " (next day)" : "";
+        value.textContent = clock(localMinute) + day + " · " + (offset ? "≈" : "") + height.toFixed(2) + " ft";
+      });
+    }
+
+    function updateTideCurve() {
+      const station = stationSummaries.get(selectedStationId)?.station;
+      const date = dateInput.value;
+      const key = station && date ? station.id + "/" + date : null;
+      if ((activeCurve?.key ?? null) !== key) {
+        curveMore.open = false;
+        activeCurve?.controller?.abort();
+        activeCurve = null;
+        if (key) {
+          const cached = curveCache.get(key);
+          // NOAA's subordinate stations publish only high and low events.
+          const state = { key, points: cached ?? [], pending: !cached && station.type !== "S", controller: null };
+          activeCurve = state;
+          if (state.pending) {
+            state.controller = new AbortController();
+            const timer = setTimeout(() => state.controller.abort(), 10000);
+            getPredictions(station, date, "6", state.controller.signal).then(points => {
+              state.points = points;
+              if (points.length) curveCache.set(key, points);
+            }).catch(() => {
+              state.points = [];
+            }).finally(() => {
+              clearTimeout(timer);
+              state.pending = false;
+              if (activeCurve === state) renderTideCurve();
+            });
+          }
+        }
+      }
+      renderTideCurve();
+    }
+
+    function tideDescription(result, matched) {
+      if (!result) return "Loading prediction…";
+      if (result.status === "rejected") return "Prediction unavailable";
+      if (!result.value.length) return "No low tide listed on this date";
+      return matched.length ? "In your window: " + matched.map(formatTide).join(" / ") :
+        "Outside your window: " + result.value.map(formatTide).join(" / ");
+    }
+
+    function updateMarker(station, markerState, detail) {
+      if (!map) return;
+      const match = markerState === "match";
+      const nearby = nearbyStations.has(station.id);
+      const size = match ? 26 : nearby ? 21 : 15;
+      const icon = L.divIcon({
+        className: "map-pin " + markerState + (nearby ? " nearby" : "") +
+          (station.id === selectedStationId ? " is-selected" : ""), html: match ? "✓" : "", iconSize: [size, size]
+      });
+      let marker = markers.get(station.id);
+      const content = document.createElement("div");
+      const name = document.createElement("strong");
+      const text = document.createElement("div");
+      name.textContent = station.name;
+      text.textContent = detail;
+      content.append(name, text);
+      if (!marker) {
+        marker = L.marker(station.coords, { icon, title: station.name, alt: station.name }).addTo(map).bindPopup(content);
+        marker.on("popupopen", () => selectStation(station.id));
+        markers.set(station.id, marker);
+      } else {
+        if (marker.options.icon.options.className !== icon.options.className) marker.setIcon(icon);
+        marker.setPopupContent(content);
+      }
+      marker.setZIndexOffset((nearby ? 2000 : 0) + (match ? 1000 : markerState === "missing" ? -1000 : 0));
+    }
+
+    function updateStationFocus() {
+      const selected = stationSummaries.get(selectedStationId);
+      stationFocus.hidden = !selected;
+      stationHint.hidden = Boolean(selected) || !map || !stations.length;
+      if (!selected) return;
+      stationFocus.dataset.match = String(selected.match);
+      stationName.textContent = selected.station.name;
+      const miles = nearbyStations.get(selected.station.id);
+      stationTide.textContent = miles === undefined ? selected.detail :
+        miles.toFixed(1) + " mi away · " + selected.detail;
+    }
+
+    function selectStation(id) {
+      // Keep selection visible separately from the marker's tide status.
+      markers.get(selectedStationId)?.getElement()?.classList.remove("is-selected");
+      selectedStationId = id;
+      markers.get(id)?.getElement()?.classList.add("is-selected");
+      updateStationFocus();
+      updateTideCurve();
+    }
+
+    function goToStation(station) {
+      selectStation(station.id);
+      if (!map) return;
+      map.setView(station.coords, Math.max(map.getZoom(), 10), { animate: false });
+      markers.get(station.id)?.openPopup();
+    }
+
+    function stationCard({ station, detail, match }) {
+      const item = document.createElement("li");
+      const card = document.createElement("button");
+      card.className = "station";
+      card.dataset.match = String(match);
+      const text = document.createElement("span");
+      const name = document.createElement("strong");
+      const sub = document.createElement("span");
+      name.textContent = station.name;
+      sub.className = "station-detail";
+      sub.textContent = detail;
+      text.append(name, sub);
+      card.append(text);
+      item.append(card);
+      card.addEventListener("click", () => goToStation(station));
+      return item;
+    }
+
+    function renderDirectory() {
+      if (!directoryPanel.open) return;
+      // Build the full list only when someone opens it.
+      const entries = Array.from(stationSummaries.values());
+      entries.sort((a, b) => {
+        if (a.match && b.match) return a.firstMatch - b.firstMatch;
+        return Number(b.match) - Number(a.match);
+      });
+      directory.replaceChildren(...entries.map(stationCard));
+    }
+
+    function matchingStations() {
+      const terms = searchInput.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+      if (!terms.length) return [];
+      return stations.filter(station => terms.every(term => (station.name + " " + station.id).toLowerCase().includes(term)));
+    }
+
+    function renderSearch() {
+      const matches = matchingStations();
+      const query = searchInput.value.trim();
+      searchStatus.textContent = !query ? "" : !stations.length ? "Loading stations…" :
+        !matches.length ? "No station names match. Try a nearby city or harbor." :
+        matches.length > 6 ? "Showing the first 6 of " + matches.length + " matches." : "";
+      searchResults.replaceChildren(...matches.slice(0, 6).map(station => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.className = "station";
+        button.textContent = station.name;
+        button.addEventListener("click", () => chooseSearchResult(station));
+        item.append(button);
+        return item;
+      }));
+    }
+
+    function chooseSearchResult(station) {
+      searchInput.value = station.name;
+      searchInput.focus();
+      searchResults.replaceChildren();
+      searchStatus.textContent = "";
+      goToStation(station);
+    }
+
+    function distanceMiles([aLat, aLng], [bLat, bLng]) {
+      // Great-circle distance, measured straight from the visitor to the station.
+      const rad = degrees => degrees * Math.PI / 180;
+      const angle = Math.sin(rad(bLat - aLat) / 2) ** 2 +
+        Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(rad(bLng - aLng) / 2) ** 2;
+      return 3958.8 * 2 * Math.asin(Math.min(1, Math.sqrt(angle)));
+    }
+
+    function refreshNearby() {
+      nearbyStations = new Map();
+      if (!userCoords || !stations.length) return;
+      const ranked = stations.map(station => ({ station, miles: distanceMiles(userCoords, station.coords) }))
+        .sort((a, b) => a.miles - b.miles);
+      const within = ranked.filter(entry => entry.miles <= nearbyMiles);
+      const closest = within.slice(0, 5);
+      nearbyStations = new Map(closest.map(({ station, miles }) => [station.id, miles]));
+      userMarker?.remove();
+      userMarker = null;
+      if (map && closest.length) {
+        userMarker = L.circleMarker(userCoords, { radius: 7, color: "#fff", weight: 2, fillColor: "#1664a5", fillOpacity: 1, className: "user-pin" })
+          .addTo(map).bindTooltip("You are here");
+        map.fitBounds([userCoords, ...closest.map(({ station }) => station.coords)], { padding: [30, 30], maxZoom: 11 });
+      }
+      locationStatus.hidden = false;
+      locationStatus.textContent = closest.length
+        ? "Showing " + (within.length > 5 ? "the 5 nearest of " : "") + within.length + " stations within 50 mi. Distances are straight-line."
+        : "No stations within 50 mi. The closest is " + ranked[0].station.name + " (" + Math.round(ranked[0].miles) + " mi away).";
+      clearLocationButton.hidden = false;
+      nearbyLegend.hidden = !closest.length;
+    }
+
+    function renderNearby() {
+      nearbyList.hidden = nearbyStations.size === 0;
+      const entries = Array.from(nearbyStations, ([id, miles]) => ({ id, miles, summary: stationSummaries.get(id) }));
+      nearbyList.replaceChildren(...entries.filter(entry => entry.summary).map(({ miles, summary }) =>
+        stationCard({ ...summary, detail: miles.toFixed(1) + " mi · " + summary.detail })));
+    }
+
+    function locateUser() {
+      locationStatus.hidden = false;
+      if (!navigator.geolocation || !window.isSecureContext) {
+        locationStatus.textContent = "Location needs a supported browser on HTTPS. You can still search by station name.";
+        return;
+      }
+      locateButton.disabled = true;
+      locationStatus.textContent = "Finding your location…";
+      // Request location on demand and calculate distances in this page.
+      navigator.geolocation.getCurrentPosition(position => {
+        locateButton.disabled = false;
+        userCoords = [position.coords.latitude, position.coords.longitude];
+        refreshNearby();
+        if (!stations.length) locationStatus.textContent = "Location found. Loading stations…";
+        render();
+      }, error => {
+        locateButton.disabled = false;
+        locationStatus.textContent = error.code === 1 ? "Location permission was turned off. You can still search by station name." :
+          "Couldn’t get your location. Try again or search by station name.";
+      }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+    }
+
+    function render() {
+      const start = Number(startInput.value);
+      const end = Number(endInput.value);
+      const inWindow = tide => tide.minute >= start && tide.minute < end;
+      // Show the selection and its matches on the same time scale.
+      windowLabel.textContent = clock(start) + "–" + clock(end);
+      activeWindow.style.left = start / 14.4 + "%";
+      activeWindow.style.width = (end - start) / 14.4 + "%";
+      startInput.setAttribute("aria-valuetext", clock(start));
+      endInput.setAttribute("aria-valuetext", clock(end));
+      presets.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.window === start + "," + end)));
+      todayButton.setAttribute("aria-pressed", String(dateInput.value === today));
+      tomorrowButton.setAttribute("aria-pressed", String(dateInput.value === tomorrow));
+
+      const counts = Array.from({ length: 48 }, () => ({ total: 0, matches: 0 }));
+      stationSummaries.clear();
+      let total = 0;
+      let failed = 0;
+      let nearest = null;
+      stations.forEach((station, index) => {
+        const result = results[index];
+        const tides = result?.value ?? [];
+        const matched = tides.filter(inWindow);
+        if (result?.status === "rejected") failed++;
+        const detail = tideDescription(result, matched);
+        const match = matched.length > 0;
+        stationSummaries.set(station.id, { station, detail, match, firstMatch: matched[0]?.minute });
+        updateMarker(station, match ? "match" : tides.length ? "outside" : "missing", detail);
+        if (match) total++;
+
+        tides.forEach(tide => {
+          const bin = counts[Math.floor(tide.minute / 30)];
+          bin.total++;
+          if (inWindow(tide)) bin.matches++;
+          const distance = Math.max(start - tide.minute, tide.minute - end + 1, 0);
+          if (!nearest || distance < nearest.distance) nearest = { station, tide, distance };
+        });
+      });
+
+      const maxCount = Math.max(1, ...counts.map(bin => bin.total));
+      bars.replaceChildren(...counts.map(bin => {
+        const bar = document.createElement("span");
+        bar.className = bin.matches ? "tide-bar overlap" : "tide-bar";
+        bar.style.height = (bin.total ? 4 + 24 * bin.total / maxCount : 0) + "px";
+        return bar;
+      }));
+      updateStationFocus();
+      renderTideCurve();
+      renderNearby();
+      directoryLabel.textContent = "Browse all " + stations.length + " stations";
+      renderDirectory();
+      suggestion.hidden = true;
+      retry.hidden = loading || (!catalogFailed && !failed);
+
+      matchCount.textContent = loading || !dateInput.value || failed === stations.length ? "" :
+        total + (total === 1 ? " matching station" : " matching stations");
+      const coverage = catalogFailed ? " Full station list unavailable; showing three stations." : "";
+      if (!stations.length) status.textContent = "Loading the NOAA station list…";
+      else if (!dateInput.value) status.textContent = "Choose a date to see low tides." + coverage;
+      else if (loading) status.textContent = "Checking " + stations.length + " stations for low tides…" + coverage;
+      else if (failed === stations.length) status.textContent = "NOAA predictions are unavailable for this date." + coverage;
+      else {
+        status.textContent = ((failed ? failed + " stations unavailable." : "") + coverage).trim();
+        if (!total && nearest) {
+          suggestion.hidden = false;
+          suggestion.textContent = "Try " + clock(nearest.tide.minute) + " · " + nearest.station.name;
+          suggestion.onclick = () => {
+            const center = Math.round(nearest.tide.minute / 15) * 15;
+            setWindow(Math.max(0, center - 45), Math.min(1440, center + 45));
+          };
+        }
+      }
+    }
+
+    function setWindow(start, end) {
+      startInput.value = start;
+      endInput.value = end;
+      render();
+    }
+
+    async function loadDate() {
+      dateRequest?.abort();
+      const controller = new AbortController();
+      dateRequest = controller;
+      results = [];
+      const date = dateInput.value;
+      loading = Boolean(date);
+      render();
+      updateTideCurve();
+      if (!date) return;
+
+      // Limit concurrent NOAA requests and cancel the previous date's requests.
+      const timeout = setTimeout(() => controller.abort(), 24000);
+      const fetched = new Array(stations.length);
+      let nextIndex = 0;
+      async function worker() {
+        while (nextIndex < stations.length && !controller.signal.aborted) {
+          const index = nextIndex++;
+          try {
+            fetched[index] = { status: "fulfilled", value: await getLowTides(stations[index], date, controller.signal) };
+          } catch {
+            fetched[index] = { status: "rejected" };
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(6, stations.length) }, worker));
+      clearTimeout(timeout);
+      if (dateRequest !== controller) return;
+      results = Array.from(fetched, entry => entry ?? { status: "rejected" });
+      loading = false;
+      render();
+    }
+
+    function chooseDate(date) {
+      if (dateInput.value === date) return;
+      dateInput.value = date;
+      if (stations.length) loadDate();
+    }
+
+    todayButton.addEventListener("click", () => chooseDate(today));
+    tomorrowButton.addEventListener("click", () => chooseDate(tomorrow));
+    dateInput.addEventListener("change", () => { if (stations.length) loadDate(); });
+    directoryPanel.addEventListener("toggle", renderDirectory);
+    searchInput.addEventListener("input", renderSearch);
+    searchInput.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      const first = matchingStations()[0];
+      if (first) chooseSearchResult(first);
+    });
+    locateButton.addEventListener("click", locateUser);
+    clearLocationButton.addEventListener("click", () => {
+      userCoords = null;
+      nearbyStations.clear();
+      userMarker?.remove();
+      userMarker = null;
+      locationStatus.hidden = true;
+      clearLocationButton.hidden = true;
+      nearbyLegend.hidden = true;
+      if (map && stations.length) map.fitBounds(stations.map(station => station.coords), { padding: [28, 28] });
+      render();
+    });
+    retry.addEventListener("click", () => { if (catalogFailed) loadStations(); else loadDate(); });
+    presets.forEach(button => button.addEventListener("click", () => setWindow(...button.dataset.window.split(",").map(Number))));
+    startInput.addEventListener("input", () => setWindow(Math.min(Number(startInput.value), Number(endInput.value) - 15), Number(endInput.value)));
+    endInput.addEventListener("input", () => setWindow(Number(startInput.value), Math.max(Number(endInput.value), Number(startInput.value) + 15)));
+    curveMore.addEventListener("toggle", renderTideCurve);
+    window.addEventListener("resize", renderTideCurve);
+    render();
+    loadStations();
+  </script>
+</body>
+</html>
